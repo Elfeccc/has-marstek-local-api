@@ -126,7 +126,8 @@ def test_apply_err_get_formats_hex_and_counts_active_codes() -> None:
     assert apply_err_get(data, {"result": FAULT_RESULT})
     assert data["err_ems"] == "0x800"
     assert data["err_bms"] == "0x0,0x1"
-    assert data["err_active_count"] == 2
+    # EMS 0x800 is informational; only the BMS 0x1 code counts.
+    assert data["err_active_count"] == 1
     assert data["err_fault"] is True
     assert format_error_codes((0x800,)) == "0x800"
     assert apply_err_get({}, {"result": {"id": 0}}) is False
@@ -193,6 +194,46 @@ def test_apply_err_get_ignores_negative_codes() -> None:
     assert data["err_fault"] is False
 
 
+def test_apply_err_get_treats_ems_0x800_as_informational() -> None:
+    """EMS 0x800 alone keeps Fault off while the raw code still shows it."""
+    data: dict[str, Any] = {}
+    assert apply_err_get(
+        data,
+        {
+            "result": {
+                "id": 0,
+                "EMS_ERR": "0x800",
+                "BMS_ERR": "0x0",
+                "INV_ERR": "0x0",
+                "MPPT_ERR": "0x0",
+            }
+        },
+    )
+    assert data["err_ems"] == "0x800"
+    assert data["err_active_count"] == 0
+    assert data["err_fault"] is False
+
+
+@pytest.mark.parametrize(
+    ("field", "code"),
+    [
+        ("EMS_ERR", "0x801"),
+        ("EMS_ERR", "0x1000"),
+        ("BMS_ERR", "0x800"),
+        ("INV_ERR", "0x800"),
+        ("MPPT_ERR", "0x800"),
+    ],
+)
+def test_apply_err_get_counts_other_bits_next_to_0x800(field: str, code: str) -> None:
+    """Only EMS bit 0x800 is masked; any other bit or field still raises Fault."""
+    result = {"id": 0, "EMS_ERR": "0x0", "BMS_ERR": "0x0", "INV_ERR": "0x0", "MPPT_ERR": "0x0"}
+    result[field] = code
+    data: dict[str, Any] = {}
+    assert apply_err_get(data, {"result": result})
+    assert data["err_active_count"] == 1
+    assert data["err_fault"] is True
+
+
 def test_raw_code_sensors_start_disabled_and_fault_starts_enabled() -> None:
     """Fault is the default signal. Raw codes stay off the device page."""
     assert FAULT_BINARY_SENSOR.entity_registry_enabled_default is True
@@ -247,7 +288,7 @@ async def test_supported_firmware_publishes_fault_and_raw_codes(hass: HomeAssist
     assert fault.state == STATE_ON
     assert fault.attributes.get("device_class") == "problem"
     assert hass.states.get(ems_id).state == "0x800"
-    assert hass.states.get(count_id).state == "2"
+    assert hass.states.get(count_id).state == "1"
     fault_entry = registry.async_get(fault_id)
     assert fault_entry is not None
     assert fault_entry.disabled_by is None

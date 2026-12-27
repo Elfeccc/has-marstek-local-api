@@ -3,8 +3,9 @@
 The read runs only after the cached verdict says ``Err.Get`` is supported.
 Codes arrive as numbers or hex strings, sometimes as a list. The Rev 4.0
 document points at an error-code table that it does not include, so the
-stored state is the raw hex code. A failed read never raises, so the rest
-of the coordinator poll stays available.
+stored state is the raw hex code. Bits listed in ``INFORMATIONAL_BITS``
+stay in the raw code but do not count toward Fault. A failed read never
+raises, so the rest of the coordinator poll stays available.
 """
 
 from __future__ import annotations
@@ -34,6 +35,12 @@ _FIELD_TO_KEY: Final[tuple[tuple[str, str], ...]] = (
 )
 ERR_CODE_KEYS: Final[tuple[str, ...]] = tuple(key for _field, key in _FIELD_TO_KEY)
 ERR_GET_KEYS: Final[frozenset[str]] = frozenset({*ERR_CODE_KEYS, "err_active_count", "err_fault"})
+
+# Bits that are set during normal operation and do not mean a fault. The raw
+# code sensors still show them. EMS bit 0x800 is the value the vendor's own
+# Rev 4.0 Err.Get example returns, and a Venus E 3.0 on firmware 401 reports
+# it the whole time it runs in UPS mode while the Marstek app shows no error.
+INFORMATIONAL_BITS: Final[dict[str, int]] = {"err_ems": 0x800}
 
 
 def err_get_supported(cache: Rev40CapabilityCache) -> bool:
@@ -88,7 +95,7 @@ def apply_err_get(data: dict[str, Any], response: Any) -> bool:
         data[key] = value
     active = 0
     for key in ERR_CODE_KEYS:
-        active += _active_codes(data.get(key))
+        active += _active_codes(data.get(key), INFORMATIONAL_BITS.get(key, 0))
     data["err_active_count"] = active
     data["err_fault"] = active > 0
     return True
@@ -100,8 +107,12 @@ def clear_err_get(data: dict[str, Any]) -> None:
         data[key] = None
 
 
-def _active_codes(value: Any) -> int:
-    """Count codes greater than zero. A negative code is not a fault."""
+def _active_codes(value: Any, informational: int = 0) -> int:
+    """Count codes greater than zero once informational bits are masked.
+
+    A negative code is not a fault. A code made only of informational bits
+    is not a fault either.
+    """
     if not isinstance(value, str) or not value:
         return 0
     count = 0
@@ -109,7 +120,7 @@ def _active_codes(value: Any) -> int:
         codes = parse_error_codes(part)
         if codes is None:
             continue
-        count += sum(1 for code in codes if code > 0)
+        count += sum(1 for code in codes if code > 0 and code & ~informational)
     return count
 
 
