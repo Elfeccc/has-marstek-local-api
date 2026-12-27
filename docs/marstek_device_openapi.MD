@@ -298,7 +298,7 @@ The PDF labels PV power as watts. Observed firmware through **150.9** still enco
 | `pv_power` | number or null | W | W |
 | `ongrid_power` | number or null | W | W |
 | `offgrid_power` | number or null | W | W |
-| `bat_power` | number or null | W | W (often omitted on Venus E 3.0 / firmware 150; integration falls back to `pv_power - ongrid_power - offgrid_power`, the EPS socket load) |
+| `bat_power` | number or null | W | W (often omitted on Venus E 3.0 / firmware 150; integration falls back to `pv_power - ongrid_power - offgrid_power`, the EPS socket load, and leaves the EPS load out while it is grid bypass; see [4.4](#44-observed-venus-e-30-firmware-401-in-ups-mode-home-assistant-diagnostics-2026-12-27)) |
 | `total_pv_energy` | number or null | **0.01 kWh** on Venus A `ver >= 149` and known families at `ver >= 150` (Rev 3.1 PDF unit); **Wh** on Venus A 148 or older | Wh (`raw × 10` when the profile uses 0.01 kWh) |
 | `total_grid_output_energy` | number or null | **Wh** | Wh (never scaled with PV energy) |
 | `total_grid_input_energy` | number or null | **Wh** | Wh (never scaled with PV energy) |
@@ -560,6 +560,24 @@ The Docker mock `mock-marstek-2` (`172.28.0.25`, `--ver 150`) reproduces this wi
 
 ---
 
+### 4.4 Observed Venus E 3.0 firmware 401 in UPS mode (Home Assistant diagnostics, 2026-12-27)
+
+Read from the integration's diagnostics on a `VenusE 3.0`, 2500 W version, discovery `ver` **401** (EMS 401, BMS 115, inverter 119, boot 18), on LAN, with no CT and no PV. The Marstek app showed the mode as UPS and a load of about 150 to 260 W on the off-grid socket.
+
+| Reading | Observed |
+|--------|----------|
+| `ES.GetMode` `mode` | `Manual`, while the app shows UPS. The same as HMG-50 158 after a UPS write, so the integration cannot tell UPS from Manual on this firmware. |
+| `ES.GetStatus` | `bat_power` omitted, `ongrid_power` `0`, `offgrid_power` the socket load, `bat_soc` `100`. |
+| SoC over a day | Falls from 100% to 99% about once an hour, then a grid top-up of about 1990 W for roughly 40 s restores it (about 22 Wh an hour of standby). |
+| `Energy.GetData` | `total_discharge` stays `0`; `total_charge` grows with the top-ups. |
+| `Err.Get` | `EMS_ERR` `0x800` the whole time, other codes `0x0`, while the app shows no error. `0x800` is also the value in the vendor's own Rev 4.0 `Err.Get` example. |
+| `Sys.GetInfo` | No `max_charge_power` key. |
+| `Time.Get` | `-32601 Method not found`. |
+
+The grid feeds the off-grid socket through the bypass relay, so the AC balance `pv_power - ongrid_power - offgrid_power` reports the load as battery discharge. The integration now treats the off-grid load as grid bypass once the off-grid energy the balance assigns to the battery reaches 50 Wh without the `Energy.GetData` discharge counter moving, and returns to the balance when the counter moves by more than export explains or the SoC falls 2 points (`helpers/offgrid_bypass.py`). `Fault` no longer counts EMS bit `0x800`; the raw EMS code sensor still shows it.
+
+---
+
 ## V. Change logs
 
 - **2025-08-09** Vendor PDF: Version number Rev 1.0 (historical).
@@ -578,3 +596,4 @@ The Docker mock `mock-marstek-2` (`172.28.0.25`, `--ver 150`) reproduces this wi
 - **2026-12-23** `Time.Get` / `Time.Set`: when the cached verdict is supported, poll every 15 minutes. Clock offset starts enabled. Sync clock is a config button. Setup sync is on by default and runs once.
 - **2026-12-23** `Sys.Reboot`: when `Sys.GetInfo` is supported, Restart EMS sends the EMS target once. Poll failures during the expected reboot keep the last readings. Inverter and battery reboots stay unexposed.
 - **2026-12-23** `Set.MaxChargePower` and `Set.Ver`: when `Sys.GetInfo` is supported, Max charge power limit and Power version write those methods once and read the new values back. Factory reset stays unexposed.
+- **2026-12-27** Venus E 3.0 firmware 401 in UPS mode: `ES.GetMode` reports `Manual`, the EPS load is grid bypass (no `Energy.GetData` discharge), and `Err.Get` reports `EMS_ERR` `0x800` with no app error. Off-grid bypass detection and an informational EMS `0x800` bit added.

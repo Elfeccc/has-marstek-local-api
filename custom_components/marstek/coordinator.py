@@ -52,6 +52,7 @@ from .helpers.ems_reboot import (
 )
 from .helpers.energy_data import carry_energy_data
 from .helpers.err_get import carry_err_get
+from .helpers.offgrid_bypass import OffgridBypassDetector
 from .helpers.plug_round_trip import (
     PLUG_STORE_KEY,
     PlugRoundTrip,
@@ -163,6 +164,9 @@ class MarstekDataUpdateCoordinator(  # type: ignore[misc]
         # Restarts and dropouts, told apart from what a boot leaves in the
         # polls. Stored with the capacity windows.
         self._restarts = RestartDetector()
+        # Off-grid load the grid feeds through the bypass relay (UPS mode),
+        # told apart from battery discharge by the Energy.GetData counter.
+        self._offgrid_bypass = OffgridBypassDetector()
         # Round trip and standby from a linked energy meter, when one is set.
         self._plug: PlugRoundTrip | None = None
         # Rev 4.0 read verdicts, filled after setup and retried while unknown.
@@ -499,6 +503,7 @@ class MarstekDataUpdateCoordinator(  # type: ignore[misc]
             raise_if_invalid_status(current_ip, device_status, _LOGGER)
             await self._async_poll_sys_info(device_status, current_ip, current_port)
             await self._async_poll_energy_data(device_status, current_ip, current_port)
+            self._offgrid_bypass.apply(device_status, current_time)
             await self._async_poll_err_get(device_status, current_ip, current_port)
             await self._async_poll_time(device_status, current_ip, current_port)
             self._expire_stale_lifetime(device_status)

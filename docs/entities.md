@@ -41,7 +41,7 @@ These are the main readings. Power is in watts (W), energy in watt-hours (Wh). *
 | Off-grid power | `offgrid_power` | W | — | Enabled (if supported). Optional clamp to 0 W for negative readings: see [Options](options.md#power-settings). |
 | PV power | `pv_power` | W | — | Enabled (if supported) |
 | Device mode | `device_mode` | — | — | Enabled |
-| Battery status | `battery_status` | — | — | Enabled |
+| Battery status | `battery_status` | — | — | Enabled. On firmware without `bat_power` that answers `Energy.GetData`, an off-grid load the grid feeds through the bypass relay (UPS mode) is left out of battery power once the discharge counter shows it; see [4.4](marstek_device_openapi.MD#44-observed-venus-e-30-firmware-401-in-ups-mode-home-assistant-diagnostics-2026-12-27). |
 | Total power | `em_total_power` | W | — | Enabled (not on Venus C below 155) |
 | Phase A power | `em_a_power` | W | — | Enabled (not on Venus C below 155) |
 | Phase B power | `em_b_power` | W | — | Enabled (not on Venus C below 155) |
@@ -168,7 +168,7 @@ Lifetime totals start enabled and can be used on the Energy dashboard. One 0 or 
 
 ### Err.Get sensors
 
-These appear only when the battery answers `Err.Get`. The integration reads that method every 5 minutes. The Rev 4.0 document lists EMS, BMS, inverter, and MPPT codes and points at an error-code table that it does not include, so each code sensor shows the raw hex value, such as `0x800`. `0`, `0x0`, and an empty value are stored as `0x0`. A list of codes is stored as comma-separated hex values. **Fault** is on when any stored code is greater than zero. A negative code is not a fault. A field that is present but unreadable becomes unknown and is left out of the count, so an old fault cannot keep **Fault** on.
+These appear only when the battery answers `Err.Get`. The integration reads that method every 5 minutes. The Rev 4.0 document lists EMS, BMS, inverter, and MPPT codes and points at an error-code table that it does not include, so each code sensor shows the raw hex value, such as `0x800`. `0`, `0x0`, and an empty value are stored as `0x0`. A list of codes is stored as comma-separated hex values. **Fault** is on when any stored code is greater than zero. A negative code is not a fault. EMS bit `0x800` is not a fault either: it is the value in the vendor's own `Err.Get` example, and a Venus E 3.0 on firmware 401 reports it the whole time it runs in UPS mode while the Marstek app shows no error. The EMS code sensor still shows it. A field that is present but unreadable becomes unknown and is left out of the count, so an old fault cannot keep **Fault** on.
 
 | Entity name | Key | Category | Default |
 |---|---|---|---|
@@ -207,7 +207,7 @@ YAML for these sensors is in [Automations and services](services.md#battery-auto
 
 ## Binary sensors
 
-A binary sensor is on or off. **CT connection** shows whether the battery is connected to its CT meter. **Charge permission** and **Discharge permission** show whether the battery currently reports that it is allowed to charge or discharge; they belong to the battery detail group in the warning at the top of this page. **Fault** appears only when the battery answers `Err.Get`. It is on when any reported error code is greater than zero. **Fault** has no entity category, so it stays on the device page as the automation signal, the same way Battery low does.
+A binary sensor is on or off. **CT connection** shows whether the battery is connected to its CT meter. **Charge permission** and **Discharge permission** show whether the battery currently reports that it is allowed to charge or discharge; they belong to the battery detail group in the warning at the top of this page. **Fault** appears only when the battery answers `Err.Get`. It is on when any reported error code is greater than zero, apart from EMS bit `0x800`. **Fault** has no entity category, so it stays on the device page as the automation signal, the same way Battery low does.
 
 | Entity name | Key | Device class | Default |
 |---|---|---|---|
